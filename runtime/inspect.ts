@@ -7,9 +7,12 @@ import type {
   ElementInfo,
   ElementQuery,
   LayoutInfo,
+  ImplInfo,
   Occluder,
+  PageInfo,
   Rect,
   ScreenInfo,
+  TextResult,
 } from "./types";
 
 const IMPLICIT_ROLES: Record<string, string> = {
@@ -153,6 +156,12 @@ export function rectOf(el: Element): Rect {
   return { x: round(r.x), y: round(r.y), w: round(r.width), h: round(r.height) };
 }
 
+/** Geometry for hit-testing and clipping: rounding is for reports, not for hit points. */
+function exactRectOf(el: Element): Rect {
+  const r = el.getBoundingClientRect();
+  return { x: r.x, y: r.y, w: r.width, h: r.height };
+}
+
 function round(n: number): number {
   return Math.round(n * 10) / 10;
 }
@@ -179,7 +188,7 @@ function describeOccluder(el: Element): Occluder {
  * descendants and its ancestors do not count as covering: an ancestor on top
  * means clipping, not a foreign layer.
  */
-export function occludedByOf(el: Element, rect: Rect = rectOf(el)): Occluder[] {
+export function occludedByOf(el: Element, rect: Rect = exactRectOf(el)): Occluder[] {
   if (rect.w <= 0 || rect.h <= 0) return [];
   const doc = el.ownerDocument;
   const inset = Math.min(1, rect.w / 2, rect.h / 2);
@@ -199,12 +208,26 @@ export function occludedByOf(el: Element, rect: Rect = rectOf(el)): Occluder[] {
   return Array.from(found.values());
 }
 
+const SECRET_FIELD = /парол|pass(word|wd|code)?|secret|token|cookie|api[-_]?key/i;
+
+function namesSecret(el: Element): boolean {
+  if (el instanceof HTMLInputElement && el.type === "password") return true;
+  const marker = [
+    el.getAttribute("name"),
+    el.getAttribute("id"),
+    el.getAttribute("data-testid"),
+    el.getAttribute("aria-label"),
+    el.getAttribute("placeholder"),
+    nameOf(el),
+  ].filter(Boolean).join(" ");
+  return SECRET_FIELD.test(marker);
+}
+
 function valueOf(el: Element): string | undefined {
-  return el instanceof HTMLInputElement ||
+  if (!(el instanceof HTMLInputElement ||
     el instanceof HTMLTextAreaElement ||
-    el instanceof HTMLSelectElement
-    ? el.value
-    : undefined;
+    el instanceof HTMLSelectElement)) return undefined;
+  return namesSecret(el) ? undefined : el.value;
 }
 
 /**
@@ -222,22 +245,41 @@ export function visualBoxOf(el: Element): Element {
   return label ?? el;
 }
 
+/** Whether an overflow ancestor cuts part of the element away. */
+export function clippedByAncestor(el: Element, rect: Rect): boolean {
+  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    const box = exactRectOf(parent);
+    const clipping = (value: string) => ["hidden", "scroll", "auto", "clip"].includes(value);
+    // jsdom reports the shorthand but not the longhands; browsers report both.
+    const clipsX = clipping(style.overflowX || style.overflow);
+    const clipsY = clipping(style.overflowY || style.overflow);
+    if ((clipsX && (rect.x < box.x || rect.x + rect.w > box.x + box.w)) ||
+        (clipsY && (rect.y < box.y || rect.y + rect.h > box.y + box.h))) return true;
+  }
+  return false;
+}
+
 export function describeElement(el: Element): ElementInfo {
   const box = visualBoxOf(el);
   const rect = rectOf(box);
+  const exact = exactRectOf(box);
   const value = valueOf(el);
   return {
     ...(value === undefined ? {} : { value }),
     domIndex: Array.prototype.indexOf.call(el.ownerDocument.querySelectorAll("*"), el),
     testid: el.getAttribute("data-testid"),
+    tag: el.tagName.toLowerCase(),
+    state: el.getAttribute("data-state"),
     role: roleOf(el),
     name: nameOf(el),
     text: visibleTextOf(el).slice(0, 200),
     aria: ariaStateOf(el),
     rect,
     inViewport: isInViewport(rect, el.ownerDocument.defaultView),
-    occludedBy: occludedByOf(box, rect),
-    clipped: el.scrollWidth > el.clientWidth,
+    occludedBy: occludedByOf(box, exact),
+    clipped: clippedByAncestor(el, exact),
+    impl: el.getAttribute("data-impl"),
   };
 }
 
@@ -255,7 +297,11 @@ export function matchesQuery(el: Element, query: ElementQuery): boolean {
     return false;
   }
   if (query.role !== undefined && roleOf(el) !== query.role) return false;
-  if (query.name !== undefined && !norm(nameOf(el)).includes(norm(query.name))) return false;
+  const name = nameOf(el);
+  const nameMatches = query.contains === true
+    ? norm(name).includes(norm(query.name ?? ""))
+    : name === query.name;
+  if (query.name !== undefined && !nameMatches) return false;
   if (query.text !== undefined && !norm(visibleTextOf(el)).includes(norm(query.text))) {
     return false;
   }
@@ -282,6 +328,8 @@ const ELEMENT_SELECTOR = [
   '[role="checkbox"]',
   '[role="menuitem"]',
   '[role="option"]',
+  '[role="radio"]',
+  '[role="radiogroup"]',
   '[role="switch"]',
   '[role="alert"]',
   "h1",
@@ -309,6 +357,68 @@ export function queryElements(root: ParentNode, query?: ElementQuery): Element[]
 
 export function findInfos(doc: Document, query: ElementQuery): ElementInfo[] {
   return queryElements(doc, query).map(describeElement);
+}
+
+/** Visible text under one scope: hidden subtrees and aria-hidden pieces are left out. */
+export function visibleTextWithin(scope: ParentNode): string {
+  const doc = scope instanceof Document ? scope : scope.ownerDocument;
+  if (!doc) return "";
+  const walker = doc.createTreeWalker(scope as Node, NodeFilter.SHOW_TEXT);
+  const parts: string[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!parent || parent.closest('[aria-hidden="true"],[hidden]') || !isRendered(parent)) continue;
+    const piece = squash(node.textContent);
+    if (piece) parts.push(piece);
+  }
+  return squash(parts.join(" "));
+}
+
+function overlayScopes(doc: Document, root: Element | null): Element[] {
+  return Array.from(doc.querySelectorAll(OVERLAY_SELECTOR))
+    .filter((el): el is Element => el instanceof Element)
+    .filter(el => isRendered(el) && !(root && root.contains(el)));
+}
+
+/** Visible text of the screen and its portals, or of one element named by `on`. */
+export function textOf(doc: Document, on?: string | ElementQuery): TextResult {
+  if (on !== undefined) {
+    const query = typeof on === "string" ? { testid: on } : on;
+    const hits = queryElements(doc, query);
+    if (hits.length > 1) return { ok: false, error: "ambiguous" };
+    if (!hits[0]) return { ok: false, error: "not_found" };
+    return { ok: true, text: visibleTextWithin(hits[0]) };
+  }
+  const root = screenRootOf(doc);
+  const scopes = [root ?? doc.body, ...overlayScopes(doc, root)].filter((scope): scope is Element => Boolean(scope));
+  return { ok: true, text: squash(scopes.map(visibleTextWithin).join(" ")) };
+}
+
+/** Document and viewport size for horizontal overflow checks. */
+export function pageInfoOf(doc: Document): PageInfo {
+  const root = doc.scrollingElement ?? doc.documentElement;
+  const page = {
+    scrollWidth: root.scrollWidth,
+    clientWidth: root.clientWidth,
+    scrollHeight: root.scrollHeight,
+    clientHeight: root.clientHeight,
+  };
+  return { ...page, overflowX: page.scrollWidth > page.clientWidth };
+}
+
+/** Implementation marks of controls on the current screen. */
+export function implInfoOf(doc: Document): ImplInfo {
+  const items = (screenInfoOf(doc)?.elements ?? [])
+    .filter(info => info.testid !== null)
+    .map(info => ({ testid: info.testid as string, impl: info.impl }));
+  const count = (mode: string) => items.filter(info => info.impl === mode).length;
+  return {
+    live: count("live"),
+    mock: count("mock"),
+    stub: count("stub"),
+    unmarked: items.filter(info => !info.impl).map(info => info.testid),
+    items,
+  };
 }
 
 /**
@@ -422,12 +532,31 @@ function dispatchMouse(el: Element, type: string) {
   el.dispatchEvent(new Ctor(type, { bubbles: true, cancelable: true }));
 }
 
+function resolveTarget(doc: Document, target: string | ElementQuery): Element | ActResult {
+  const query = typeof target === "string" ? { testid: target } : target;
+  const hits = queryElements(doc, query);
+  // A zero-size duplicate in a hidden tab must not make the visible hit ambiguous.
+  // jsdom has no layout: when every box is zero, keep all hits so tests still exercise targeting.
+  const shown = hits.filter(el => {
+    const rect = describeElement(el).rect;
+    return rect.w > 0 && rect.h > 0;
+  });
+  const effective = shown.length ? shown : hits;
+  if (!effective.length) return { ok: false, error: "not_found" };
+  if (effective.length > 1) return { ok: false, error: "ambiguous" };
+  return effective[0];
+}
+
 /** An action along the user's path: focus, a chain of mouse events, native value + input/change. */
-export function actOn(doc: Document, testid: string, action: ActAction, value?: string): ActResult {
-  const el = queryElements(doc, { testid })[0];
-  if (!el) return { ok: false, error: "not_found" };
+export function actOn(doc: Document, target: string | ElementQuery, action: ActAction, value?: string): ActResult {
+  const found = resolveTarget(doc, target);
+  if (!(found instanceof Element)) return found;
+  const el = found;
+  if (describeElement(el).aria.disabled) return { ok: false, error: "disabled" };
+  if (typeof (el as HTMLElement).scrollIntoView === "function") {
+    (el as HTMLElement).scrollIntoView({ block: "center", inline: "center" });
+  }
   const info = describeElement(el);
-  if (info.aria.disabled) return { ok: false, error: "disabled" };
 
   if (action === "focus") {
     (el as HTMLElement).focus();

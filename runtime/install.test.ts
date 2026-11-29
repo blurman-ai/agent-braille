@@ -11,10 +11,10 @@ afterEach(() => {
 });
 
 describe("window.stalker", () => {
-  it("installStalker installs six functions and the tool descriptions", () => {
+  it("installStalker installs nine functions and the tool descriptions", () => {
     installStalker(window);
     const agent = window.stalker!;
-    for (const name of ["screen", "busy", "find", "layout", "errors", "act"] as const) {
+    for (const name of ["screen", "busy", "find", "impl", "layout", "text", "page", "errors", "act"] as const) {
       expect(typeof agent[name]).toBe("function");
     }
     expect(agent.tools).toBe(STALKER_TOOLS);
@@ -23,7 +23,7 @@ describe("window.stalker", () => {
   it("every function is described by a tool: name, description, input schema", () => {
     installStalker(window);
     const names = STALKER_TOOLS.map(t => t.name).sort();
-    expect(names).toEqual(["act", "busy", "errors", "find", "layout", "screen"]);
+    expect(names).toEqual(["act", "busy", "errors", "find", "impl", "layout", "page", "screen", "text"]);
     for (const tool of STALKER_TOOLS) {
       expect(tool.description.length).toBeGreaterThan(10);
       expect(tool.inputSchema).toMatchObject({ type: "object" });

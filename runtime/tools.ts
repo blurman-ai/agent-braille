@@ -4,8 +4,9 @@ import type { StalkerToolDescriptor } from "./types";
 const queryProperties = {
   testid: { type: "string", description: "Exact data-testid; `prefix*` matches by the start." },
   role: { type: "string", description: "ARIA role: button, textbox, tab, link, ..." },
-  name: { type: "string", description: "Substring of the accessible name, case-insensitive." },
+  name: { type: "string", description: "Exact accessible name; with contains: true a case-insensitive substring." },
   text: { type: "string", description: "Substring of the visible text, case-insensitive." },
+  contains: { type: "boolean", description: "Match name as a substring instead of exact equality." },
 };
 
 /**
@@ -33,6 +34,12 @@ export const STALKER_TOOLS: ReadonlyArray<StalkerToolDescriptor> = [
     inputSchema: { type: "object", properties: queryProperties, additionalProperties: false },
   },
   {
+    name: "impl",
+    description:
+      "Counts of implementation marks on the current screen: live, mock, stub, plus the testids without data-impl.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
     name: "layout",
     description:
       "Relative position of two elements by testid: above/below/left/right, gaps, distance, intersection.",
@@ -47,6 +54,29 @@ export const STALKER_TOOLS: ReadonlyArray<StalkerToolDescriptor> = [
     },
   },
   {
+    name: "text",
+    description:
+      "Visible text of the screen, or of one element when `on` is a testid or an element query.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        on: {
+          anyOf: [
+            { type: "string", description: "data-testid of the element." },
+            { type: "object", properties: queryProperties, additionalProperties: false },
+          ],
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "page",
+    description:
+      "Document and viewport size: scroll and client width and height, and whether horizontal overflow exists.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
     name: "errors",
     description:
       "Console errors, unhandled exceptions and failed requests (status 400 and above, or network) since the current screen was loaded.",
@@ -59,15 +89,20 @@ export const STALKER_TOOLS: ReadonlyArray<StalkerToolDescriptor> = [
   {
     name: "act",
     description:
-      "Action on an element by testid through the same event path as a person. A click on a covered or disabled element is rejected, naming the covering element.",
+      "Action on one element through the same event path as a person. The target is a testid or an element query; more than one match is rejected as ambiguous. A click on a covered or disabled element is rejected, naming the covering element.",
     inputSchema: {
       type: "object",
       properties: {
-        testid: { type: "string", description: "data-testid of the element." },
+        target: {
+          anyOf: [
+            { type: "string", description: "data-testid of the element." },
+            { type: "object", properties: queryProperties, additionalProperties: false },
+          ],
+        },
         action: { enum: ["click", "type", "select", "focus", "clear"] },
         value: { type: "string", description: "Text for type or value for select." },
       },
-      required: ["testid", "action"],
+      required: ["target", "action"],
       additionalProperties: false,
     },
   },

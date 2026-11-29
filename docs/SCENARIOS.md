@@ -53,6 +53,7 @@ Optional: `"onboarding": true` keeps tours and hints on.
 | second tab | `{"tab": "open"}`, `first`, `second` |
 | tab hidden | `{"visibility": "hidden"}`, `visible` |
 | count requests | `{"requested": "/pause", "times": 1, "method": "POST"}` |
+| visible geometry | `{"geometry": true}` or `{"geometry": {"allow": ["table.scroll"]}}` |
 
 Text values may use `{name}` substitutions from `--values` or a recording.
 
