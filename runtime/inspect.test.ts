@@ -7,10 +7,13 @@ import {
   computeLayout,
   describeElement,
   findInfos,
+  implInfoOf,
   nameOf,
   occludedByOf,
+  pageInfoOf,
   roleOf,
   screenInfoOf,
+  textOf,
 } from "./inspect";
 
 /** jsdom does not compute geometry: boxes are set by hand. */
@@ -141,15 +144,16 @@ describe("box, viewport, clipping", () => {
     expect(describeElement(bare).inViewport).toBe(false);
   });
 
-  it("clipped: scrollWidth is greater than clientWidth", () => {
-    document.body.innerHTML = `<span id="t">a very long caption</span>`;
+  it("clipped: an overflow ancestor cuts part of the element away", () => {
+    document.body.innerHTML = `<div id="box" style="overflow: hidden"><span id="t">a very long caption</span></div>`;
     stubTopmost(() => null);
+    const box = document.getElementById("box")!;
     const el = document.getElementById("t")!;
-    stubRect(el, 0, 0, 40, 10);
-    Object.defineProperty(el, "scrollWidth", { value: 120, configurable: true });
-    Object.defineProperty(el, "clientWidth", { value: 40, configurable: true });
+    stubRect(box, 0, 0, 40, 10);
+    stubRect(el, 20, 0, 40, 10);
     expect(describeElement(el).clipped).toBe(true);
-    Object.defineProperty(el, "scrollWidth", { value: 40, configurable: true });
+    // control case: inside the same ancestor the element is not clipped
+    stubRect(el, 0, 0, 40, 10);
     expect(describeElement(el).clipped).toBe(false);
   });
 });
@@ -229,8 +233,19 @@ describe("screenInfoOf and find", () => {
   it("the field value and data-disabled end up in the description", () => {
     document.body.innerHTML = `<textarea data-testid="f">summary</textarea><button data-testid="b" data-disabled="true">x</button>`;
     stubTopmost(() => null);
-    expect(findInfos(document, { testid: "f" })[0].value).toBe("summary");
+    expect(findInfos(document, { testid: "f" })[0]).toMatchObject({ value: "summary", tag: "textarea", state: null });
     expect(findInfos(document, { testid: "b" })[0].aria.disabled).toBe(true);
+  });
+
+  it("control case: a password or secret-named field never exposes its value", () => {
+    document.body.innerHTML = `
+      <input data-testid="auth.password" type="password" value="p4ss">
+      <input data-testid="auth.token" value="tok">
+      <input data-testid="auth.login" value="ada">`;
+    stubTopmost(() => null);
+    expect(findInfos(document, { testid: "auth.password" })[0].value).toBeUndefined();
+    expect(findInfos(document, { testid: "auth.token" })[0].value).toBeUndefined();
+    expect(findInfos(document, { testid: "auth.login" })[0].value).toBe("ada");
   });
 
   it("no root - null", () => {
@@ -238,13 +253,44 @@ describe("screenInfoOf and find", () => {
     expect(screenInfoOf(document)).toBeNull();
   });
 
-  it("find: by role and name substring, by testid prefix", () => {
+  it("find: exact name by default, substring only with contains, by testid prefix", () => {
     document.body.innerHTML = `<button data-testid="row.1" aria-label="Open document">a</button><button data-testid="row.2">b</button><a href="/x" data-testid="nav.x">c</a>`;
     stubTopmost(() => null);
     expect(findInfos(document, { testid: "row.*" })).toHaveLength(2);
-    expect(findInfos(document, { role: "button", name: "document" })).toHaveLength(1);
+    expect(findInfos(document, { role: "button", name: "Open document" })).toHaveLength(1);
+    expect(findInfos(document, { role: "button", name: "document" })).toEqual([]);
+    expect(findInfos(document, { role: "button", name: "document", contains: true })).toHaveLength(1);
     expect(findInfos(document, { role: "link" })[0].testid).toBe("nav.x");
     expect(findInfos(document, { testid: "row.9" })).toEqual([]);
+  });
+
+  it("textOf: the screen and portal text, hidden pieces left out; a target element or ambiguity", () => {
+    document.body.innerHTML = `
+      <div data-testid="screen.people" data-state="ready">People <button data-testid="people.add">Add</button><span hidden>secret</span></div>
+      <div role="dialog">Open dialog</div>`;
+    stubTopmost(() => null);
+    expect(textOf(document)).toEqual({ ok: true, text: "People Add Open dialog" });
+    expect(textOf(document, "people.add")).toEqual({ ok: true, text: "Add" });
+    expect(textOf(document, "people.nope")).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("implInfoOf counts data-impl marks and names unmarked controls", () => {
+    document.body.innerHTML = `
+      <div data-testid="screen.people" data-state="ready">
+        <button data-testid="people.save" data-impl="live">Save</button>
+        <button data-testid="people.search" data-impl="mock">Search</button>
+        <button data-testid="people.export">Export</button>
+      </div>`;
+    stubTopmost(() => null);
+    expect(implInfoOf(document)).toMatchObject({ live: 1, mock: 1, stub: 0, unmarked: ["people.export"] });
+  });
+
+  it("pageInfoOf reports document size and horizontal overflow", () => {
+    Object.defineProperty(document.documentElement, "scrollWidth", { value: 1200, configurable: true });
+    Object.defineProperty(document.documentElement, "clientWidth", { value: 1000, configurable: true });
+    Object.defineProperty(document.documentElement, "scrollHeight", { value: 900, configurable: true });
+    Object.defineProperty(document.documentElement, "clientHeight", { value: 800, configurable: true });
+    expect(pageInfoOf(document)).toEqual({ scrollWidth: 1200, clientWidth: 1000, scrollHeight: 900, clientHeight: 800, overflowX: true });
   });
 });
 
@@ -276,6 +322,22 @@ describe("actOn", () => {
     document.body.innerHTML = `<button data-testid="b" disabled>OK</button>`;
     expect(actOn(document, "b", "click")).toEqual({ ok: false, error: "disabled" });
     expect(actOn(document, "nope", "click")).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("act by role and exact name; a substring query needs contains", () => {
+    document.body.innerHTML = `<button data-testid="save">Save</button><button data-testid="draft">Save draft</button>`;
+    stubTopmost(() => null);
+    const onClick = vi.fn();
+    document.querySelector('[data-testid="save"]')!.addEventListener("click", onClick);
+    expect(actOn(document, { role: "button", name: "Save" }, "click")).toEqual({ ok: true });
+    expect(onClick).toHaveBeenCalledOnce();
+    expect(actOn(document, { role: "button", name: "Save", contains: true }, "click")).toEqual({ ok: false, error: "ambiguous" });
+  });
+
+  it("control case: two elements matching one target reject the action as ambiguous", () => {
+    document.body.innerHTML = `<button data-testid="row.save">Save</button><button data-testid="row.save">Save</button>`;
+    stubTopmost(() => null);
+    expect(actOn(document, "row.save", "click")).toEqual({ ok: false, error: "ambiguous" });
   });
 
   it("type sets the value and sends input; clear empties it", () => {

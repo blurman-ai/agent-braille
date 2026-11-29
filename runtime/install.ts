@@ -1,7 +1,7 @@
 // Managed by agent-braille: update with `braille install`.
 import { busyOf, dataOf } from "./busy";
 import { startErrorsLog } from "./errorsLog";
-import { actOn, findInfos, layoutOf, screenInfoOf } from "./inspect";
+import { actOn, findInfos, implInfoOf, layoutOf, pageInfoOf, screenInfoOf, textOf } from "./inspect";
 import { STALKER_TOOLS } from "./tools";
 import type { ActAction, StalkerApi, StalkerToolDescriptor, ElementQuery } from "./types";
 
@@ -27,14 +27,17 @@ export function createStalker(win: Window & typeof globalThis): StalkerApi & { d
   const doc = win.document;
   const log = startErrorsLog(win);
   return {
-    version: "agent-braille.v2",
+    version: "agent-braille.v3",
     screen: () => screenInfoOf(doc),
     busy: () => busyOf(doc),
     data: () => dataOf(),
     find: (query: ElementQuery) => findInfos(doc, query ?? {}),
+    impl: () => implInfoOf(doc),
     layout: (a, b) => layoutOf(doc, a, b),
+    text: on => textOf(doc, on),
+    page: () => pageInfoOf(doc),
     errors: options => log.read(options),
-    act: (testid: string, action: ActAction, value?: string) => actOn(doc, testid, action, value),
+    act: (target: string | ElementQuery, action: ActAction, value?: string) => actOn(doc, target, action, value),
     tools: STALKER_TOOLS,
     dispose: log.dispose,
   };
@@ -48,12 +51,18 @@ function callTool(api: StalkerApi, name: StalkerToolDescriptor["name"], input: R
       return api.busy();
     case "find":
       return api.find(input as ElementQuery);
+    case "impl":
+      return api.impl();
     case "layout":
       return api.layout(String(input.a), String(input.b));
+    case "text":
+      return api.text(input.on as string | ElementQuery | undefined);
+    case "page":
+      return api.page();
     case "errors":
       return api.errors(input as { clear?: boolean });
     case "act":
-      return api.act(String(input.testid), input.action as ActAction, input.value as string | undefined);
+      return api.act(input.target as string | ElementQuery, input.action as ActAction, input.value as string | undefined);
   }
 }
 

@@ -38,6 +38,14 @@ mkdir -p $EX/src/shared/agent && cp $EX/src/shared/stalker/busy.ts $EX/src/share
 red "control: copy from before window.stalker reported" "old copy" $BR check-runtime $EX
 green "install removes the old copy" $BR install $EX
 [ ! -e $EX/src/shared/agent ] || fail "install left src/shared/agent"
+mkdir -p "$T/next"
+green "next adapter installs without vite bootstrap and browser tests" $BR install "$T/next" --adapter next
+[ ! -e "$T/next/src/shared/stalker/bootstrap.ts" ] || fail "next install left bootstrap.ts"
+if ls "$T/next/src/shared/stalker"/*.test.ts >/dev/null 2>&1; then fail "next install left browser tests"; fi
+green "next adapter check is green" $BR check-runtime "$T/next" --adapter next
+cp $EX/src/shared/stalker/bootstrap.ts "$T/next/src/shared/stalker/bootstrap.ts"
+red "control: a stale managed file is reported" "no longer belongs" $BR check-runtime "$T/next" --adapter next
+green "next adapter install removes the stale file" $BR install "$T/next" --adapter next
 rm -f $EX/src/shared/stalker/*.test.ts
 (cd $EX && VITE_STALKER=1 npx vite build --outDir dist --emptyOutDir --logLevel error) >/dev/null 2>&1
 (cd $EX && VITE_STALKER=0 npx vite build --outDir dist-off --emptyOutDir --logLevel error) >/dev/null 2>&1

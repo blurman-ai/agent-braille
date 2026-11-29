@@ -7,8 +7,8 @@
  *       [--out DIR] [--record-api DIR | --replay-api DIR] [--storage-state FILE] [--values FILE]
  *   braille start --base URL [--storage-state FILE] [--values FILE]   open a step session in the background
  *   braille step '<step JSON>' | look | close  drive the session one step at a time
- *   braille install <frontend>                copy the runtime into <frontend>/src/shared/stalker
- *   braille check-runtime <frontend>          fail if the application's copy drifted
+ *   braille install <frontend> [--adapter vite|next]   copy the runtime into <frontend>/src/shared/stalker
+ *   braille check-runtime <frontend> [--adapter vite|next]   fail if the application's copy drifted
  *   braille check-build <dist> enabled|disabled   prove window.stalker is in or out of a build
  *   braille selftest                          control cases, no network
  *
@@ -20,12 +20,12 @@ import path from "node:path";
 
 import { fillValues } from "../lib/session.mjs";
 import { AFTER_KINDS, parseStep } from "../lib/steps.mjs";
-import { checkBuild, syncRuntime } from "../lib/install.mjs";
+import { ADAPTERS, checkBuild, syncRuntime } from "../lib/install.mjs";
 import { faultsOf } from "../lib/api-records.mjs";
 
 const EXECUTOR = new URL("../lib/executor.mjs", import.meta.url).pathname;
 const REQUIRED_FIELDS = ["name", "why", "verifies", "steps"];
-const EXPECT_KINDS = ["wait", "order", "absent", "active", "disabled", "enabled", "field", "filled", "checked", "unchecked", "focused", "visible", "hidden", "fact", "requested", "described"];
+const EXPECT_KINDS = ["wait", "order", "absent", "active", "disabled", "enabled", "field", "filled", "checked", "unchecked", "focused", "visible", "hidden", "fact", "requested", "described", "geometry"];
 const SESSION_FILE = path.resolve("tmp/braille/current");
 const SESSION_ROOT = path.resolve("tmp/braille");
 const START_TIMEOUT_MS = 60_000;
@@ -76,7 +76,7 @@ function check(dir) {
 }
 
 function parseOptions(argv) {
-  const names = { "--base": "base", "--out": "out", "--record-api": "recordApi", "--replay-api": "replayApi", "--storage-state": "storageState", "--values": "values" };
+  const names = { "--base": "base", "--out": "out", "--record-api": "recordApi", "--replay-api": "replayApi", "--storage-state": "storageState", "--values": "values", "--adapter": "adapter" };
   const options = { rest: [] };
   for (let i = 0; i < argv.length; i += 1) {
     if (names[argv[i]]) options[names[argv[i]]] = argv[(i += 1)];
@@ -233,14 +233,18 @@ async function main() {
     return 0;
   }
   if (command === "selftest") return selftest();
+  if (["install", "check-runtime"].includes(command) && options.adapter && !ADAPTERS.includes(options.adapter)) {
+    console.error(`--adapter is one of ${ADAPTERS.join(", ")}`);
+    return 2;
+  }
   if (command === "install" && options.rest[0]) {
-    const problems = syncRuntime(options.rest[0], { install: true });
+    const problems = syncRuntime(options.rest[0], { install: true, adapter: options.adapter ?? "vite" });
     problems.forEach((problem) => console.log(problem));
     if (!problems.length) console.log("runtime installed");
     return problems.length ? 1 : 0;
   }
   if (command === "check-runtime" && options.rest[0]) {
-    const problems = syncRuntime(options.rest[0]);
+    const problems = syncRuntime(options.rest[0], { adapter: options.adapter ?? "vite" });
     problems.forEach((problem) => console.log(problem));
     return problems.length ? 1 : 0;
   }

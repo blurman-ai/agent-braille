@@ -22,6 +22,8 @@ Steps, by `testid` from `elements` or by the label from `fields` and `labels`:
 
 `contradictions` lists where the app's report disagrees with the network or itself: treat these as leads, not verdicts.
 
+A `geometry` step checks the visible geometry through `window.stalker`: a control clipped by an overflow ancestor or covered by another element is red, as is horizontal document overflow; named testids can be excused with `allow`.
+
 `sent` shows the body of each change and its answer. `visual` lists what a person cannot see though the tree has it: text the colour of its background, transparent, cut, covered, outside its container or the screen, and a control whose name in the tree differs from what it shows. The answer to an action comes after the changes it started have finished.
 
 A `visual` line means a person using the app cannot read that text, whatever the tree or the network says, and even if the same happens on every row. A requirement that something is shown fails on it. A `notices` line is what the app told the person: if it says the result is not what was asked for, believe it.

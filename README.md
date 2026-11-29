@@ -46,10 +46,12 @@ It has four parts:
 
 | Part | What it does | Where |
 |---|---|---|
-| In-page API | `window.stalker`: `screen`, `busy`, `find`, `act`, `layout`, `errors`, `tools`. Exists only in a build with `VITE_STALKER=1` | `runtime/` |
+| In-page API | `window.stalker`: `screen`, `busy`, `find`, `impl`, `text`, `page`, `layout`, `errors`, `act`, `tools`. Exists only in a build with `VITE_STALKER=1` | `runtime/` |
 | Markup contract | screen root `data-testid="screen.<name>"` with `data-state` (`loading`, `ready`, `empty`, `error`); buttons `data-testid="<screen>.<action>"`; hidden state `data-fact` | `runtime/screenState.ts` |
 | Markup guard | a lint rule refuses an action button without a testid; a test checks names | `frontend/` |
 | Executor | runs scenarios, or one step at a time for a model; records API answers and replays a screen with no backend | `bin/braille.mjs`, `lib/` |
+
+`find` matches an accessible name exactly by default (`contains: true` asks for a substring), and `act` takes the same query object as `find`; more than one visible match is `ambiguous`, not a silent first hit. Password and secret-named fields never expose their value. `clipped` means an overflow ancestor cuts the element; `page()` carries document and viewport size, and `text()` the visible text.
 
 Tested on Chromium with a Vite build. The example in `examples/react-mantine` uses React, Mantine, React Query and React Router. The runtime has no framework dependency, but other bundlers and UI libraries are not tested here: see [Limits](#limits).
 
@@ -69,7 +71,7 @@ bash test.sh
 
 Written for the agent doing the work. Each step ends with a check; if it fails, fix that step before going on.
 
-1. **Install the runtime.** `node <braille>/bin/braille.mjs install <frontend>` copies it to `<frontend>/src/shared/stalker/`. `check-runtime <frontend>` later reports drift. Before v2 the bridge was `window.__agent`, the flag `VITE_AGENT_API` and the copy `src/shared/agent/`: `install` removes the old copy, the import and the flag in your build scripts you change yourself. `window.__agent` still points to `window.stalker` for players that have not moved yet.
+1. **Install the runtime.** `node <braille>/bin/braille.mjs install <frontend>` copies it to `<frontend>/src/shared/stalker/`. `check-runtime <frontend>` later reports drift. For a Next.js frontend use `--adapter next`: the Vite bootstrap and browser tests are not copied into `src/`. Before v2 the bridge was `window.__agent`, the flag `VITE_AGENT_API` and the copy `src/shared/agent/`: `install` removes the old copy, the import and the flag in your build scripts you change yourself. `window.__agent` still points to `window.stalker` for players that have not moved yet.
 2. **Load it at the entry point, before the first request:**
    ```ts
    import { maybeInstallStalker } from "./shared/stalker/bootstrap";
@@ -111,7 +113,7 @@ braille mutate <file> --base URL --replay-api DIR [--strict]
                                         break each recorded request in turn: is the scenario a real check?
 braille start --base URL                open a step session for a model
 braille step '<json>' | look | close    drive it
-braille install | check-runtime <frontend>
+braille install | check-runtime <frontend> [--adapter vite|next]
 braille check-build <dist> enabled|disabled
 braille selftest
 ```

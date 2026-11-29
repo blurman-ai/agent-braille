@@ -22,6 +22,9 @@ export type Occluder = {
 
 export type ElementInfo = {
   testid: string | null;
+  tag: string;
+  /** `data-state`, when the element carries one (a screen root). */
+  state: string | null;
   role: string | null;
   name: string;
   text: string;
@@ -34,8 +37,10 @@ export type ElementInfo = {
   domIndex: number;
   /** Covering elements at the center and corners of the box; empty means not covered. */
   occludedBy: Occluder[];
-  /** `scrollWidth > clientWidth`: the content is wider than the visible area. */
+  /** An overflow ancestor cuts part of the element away. */
   clipped: boolean;
+  /** Implementation mark (`data-impl`), when the application uses one: live, mock or stub. */
+  impl: string | null;
 };
 
 export type ScreenInfo = {
@@ -58,10 +63,12 @@ export type ElementQuery = {
   /** Exact match; `prefix*` matches by the start. */
   testid?: string;
   role?: string;
-  /** Substring of the accessible name, case-insensitive. */
+  /** Exact accessible name by default; with `contains: true` a case-insensitive substring. */
   name?: string;
   /** Substring of the visible text, case-insensitive. */
   text?: string;
+  /** Match `name` as a substring instead of exact equality. */
+  contains?: boolean;
 };
 
 export type LayoutInfo = {
@@ -100,9 +107,31 @@ export type ActResult =
   | { ok: true }
   | {
       ok: false;
-      error: "not_found" | "disabled" | "occluded" | "unsupported";
+      error: "not_found" | "ambiguous" | "disabled" | "occluded" | "unsupported";
       occludedBy?: Occluder[];
     };
+
+export type TextResult =
+  | { ok: true; text: string }
+  | { ok: false; error: "not_found" | "ambiguous" };
+
+/** Document and viewport size; `overflowX` means horizontal overflow. */
+export type PageInfo = {
+  scrollWidth: number;
+  clientWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
+  overflowX: boolean;
+};
+
+/** Counts of implementation marks on the screen. */
+export type ImplInfo = {
+  live: number;
+  mock: number;
+  stub: number;
+  unmarked: string[];
+  items: Array<{ testid: string; impl: string | null }>;
+};
 
 export type StalkerApi = {
   version: string;
@@ -112,9 +141,14 @@ export type StalkerApi = {
   /** Snapshots of the page's data layer per source (`registerDataSource`); empty when nothing is registered. */
   data?: () => Record<string, unknown>;
   find: (query: ElementQuery) => ElementInfo[];
+  impl: () => ImplInfo;
   layout: (a: string, b: string) => LayoutInfo | null;
+  /** Visible text of the screen, or of one element when `on` is given. */
+  text: (on?: string | ElementQuery) => TextResult;
+  /** Document and viewport size for overflow checks. */
+  page: () => PageInfo;
   errors: (options?: { clear?: boolean }) => CapturedError[];
-  act: (testid: string, action: ActAction, value?: string) => ActResult;
+  act: (target: string | ElementQuery, action: ActAction, value?: string) => ActResult;
   tools: ReadonlyArray<StalkerToolDescriptor>;
 };
 
