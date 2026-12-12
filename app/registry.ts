@@ -9,7 +9,7 @@
  */
 export type BusySource = () => number;
 export type DataSource = () => unknown;
-export type StalkerExtensions = { busy: Record<string, BusySource>; data: Record<string, DataSource>; off?: string[] };
+export type StalkerExtensions = { busy: Record<string, BusySource>; data: Record<string, DataSource>; off?: string[]; viewportWidth?: number };
 
 declare global {
   interface Window {

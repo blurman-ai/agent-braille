@@ -290,7 +290,17 @@ describe("screenInfoOf and find", () => {
     Object.defineProperty(document.documentElement, "clientWidth", { value: 1000, configurable: true });
     Object.defineProperty(document.documentElement, "scrollHeight", { value: 900, configurable: true });
     Object.defineProperty(document.documentElement, "clientHeight", { value: 800, configurable: true });
-    expect(pageInfoOf(document)).toEqual({ scrollWidth: 1200, clientWidth: 1000, scrollHeight: 900, clientHeight: 800, overflowX: true });
+    expect(pageInfoOf(document, 1000)).toEqual({ scrollWidth: 1200, clientWidth: 1000, scrollHeight: 900, clientHeight: 800, overflowX: true });
+  });
+
+  it("pageInfoOf measures overflow against the viewport width given by the runner", () => {
+    Object.defineProperty(document.documentElement, "scrollWidth", { value: 561, configurable: true });
+    Object.defineProperty(document.documentElement, "clientWidth", { value: 561, configurable: true });
+    Object.defineProperty(document.documentElement, "scrollHeight", { value: 900, configurable: true });
+    Object.defineProperty(document.documentElement, "clientHeight", { value: 800, configurable: true });
+    expect(pageInfoOf(document, 600).overflowX).toBe(false);
+    expect(pageInfoOf(document, 390).overflowX).toBe(true);
+    expect(() => pageInfoOf(document, 0)).toThrow("viewportWidth is a positive number");
   });
 });
 

@@ -36,6 +36,30 @@ describe("window.stalker", () => {
     expect(window.__agent).toBe(window.stalker);
   });
 
+  it("page() measures overflow against the viewport width handed to the injected runtime", () => {
+    const before = window.__stalkerExtensions;
+    window.__stalkerExtensions = { busy: {}, data: {}, viewportWidth: 390 };
+    Object.defineProperty(document.documentElement, "scrollWidth", { value: 561, configurable: true });
+    Object.defineProperty(document.documentElement, "clientWidth", { value: 561, configurable: true });
+    const api = createStalker(window);
+    try {
+      expect(api.page().overflowX).toBe(true);
+    } finally {
+      api.dispose();
+      if (before) window.__stalkerExtensions = before;
+      else delete window.__stalkerExtensions;
+    }
+  });
+
+  it("page() refuses to measure without the viewport width handed to the injected runtime", () => {
+    const api = createStalker(window);
+    try {
+      expect(() => api.page()).toThrow("viewportWidth is missing");
+    } finally {
+      api.dispose();
+    }
+  });
+
   it("a repeated install does not replace the object", () => {
     installStalker(window);
     const first = window.stalker;

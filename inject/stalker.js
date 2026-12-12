@@ -451,7 +451,8 @@
     const scopes = [root ?? doc.body, ...overlayScopes(doc, root)].filter((scope) => Boolean(scope));
     return { ok: true, text: squash(scopes.map(visibleTextWithin).join(" ")) };
   }
-  function pageInfoOf(doc) {
+  function pageInfoOf(doc, viewportWidth) {
+    if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) throw new Error("viewportWidth is a positive number");
     const root = doc.scrollingElement ?? doc.documentElement;
     const page = {
       scrollWidth: root.scrollWidth,
@@ -459,7 +460,7 @@
       scrollHeight: root.scrollHeight,
       clientHeight: root.clientHeight
     };
-    return { ...page, overflowX: page.scrollWidth > page.clientWidth };
+    return { ...page, overflowX: page.scrollWidth > viewportWidth };
   }
   function implInfoOf(doc) {
     const items = (screenInfoOf(doc)?.elements ?? []).filter((info) => info.testid !== null).map((info) => ({ testid: info.testid, impl: info.impl }));
@@ -671,7 +672,7 @@
     },
     {
       name: "page",
-      description: "Document and viewport size: scroll and client width and height, and whether horizontal overflow exists.",
+      description: "Document and viewport size: scroll and client width and height; horizontal overflow is measured against the viewport width handed to the runner.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false }
     },
     {
@@ -717,7 +718,11 @@
       impl: () => implInfoOf(doc),
       layout: (a, b) => layoutOf(doc, a, b),
       text: (on) => textOf(doc, on),
-      page: () => pageInfoOf(doc),
+      page: () => {
+        const viewportWidth = stalkerExtensions(win).viewportWidth;
+        if (viewportWidth === void 0) throw new Error("viewportWidth is missing: pass the browser context width to injectStalker");
+        return pageInfoOf(doc, viewportWidth);
+      },
       errors: (options) => log.read(options),
       act: (target, action, value) => actOn(doc, target, action, value),
       off: [...stalkerExtensions(win).off ?? []],
