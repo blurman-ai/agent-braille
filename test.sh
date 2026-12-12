@@ -28,31 +28,27 @@ printf '{"name":"x","why":"y","verifies":["z"],"steps":[{"goto":"/"},{"wait":"t"
 red "control: bad scenario refused" "needs after" $BR run "$T/x.json" --base "$BASE"
 
 [ -d $EX/node_modules ] || (cd $EX && npm install --no-audit --no-fund --silent)
-green "install runtime" $BR install $EX
-rm -f $EX/src/shared/stalker/*.test.ts
-echo "// drift" >> $EX/src/shared/stalker/busy.ts
+green "install application files" $BR install $EX
+echo "// drift" >> $EX/src/shared/stalker/registry.ts
 red "control: drifted copy reported" "differs" $BR check-runtime $EX
 green "install restores it" $BR install $EX
-rm -f $EX/src/shared/stalker/*.test.ts
-mkdir -p $EX/src/shared/agent && cp $EX/src/shared/stalker/busy.ts $EX/src/shared/agent/busy.ts
+mkdir -p $EX/src/shared/agent && cp $EX/src/shared/stalker/registry.ts $EX/src/shared/agent/registry.ts
 red "control: copy from before window.stalker reported" "old copy" $BR check-runtime $EX
 green "install removes the old copy" $BR install $EX
 [ ! -e $EX/src/shared/agent ] || fail "install left src/shared/agent"
-mkdir -p "$T/next"
-green "next adapter installs without vite bootstrap and browser tests" $BR install "$T/next" --adapter next
-[ ! -e "$T/next/src/shared/stalker/bootstrap.ts" ] || fail "next install left bootstrap.ts"
-if ls "$T/next/src/shared/stalker"/*.test.ts >/dev/null 2>&1; then fail "next install left browser tests"; fi
-green "next adapter check is green" $BR check-runtime "$T/next" --adapter next
-cp $EX/src/shared/stalker/bootstrap.ts "$T/next/src/shared/stalker/bootstrap.ts"
-red "control: a stale managed file is reported" "no longer belongs" $BR check-runtime "$T/next" --adapter next
-green "next adapter install removes the stale file" $BR install "$T/next" --adapter next
-rm -f $EX/src/shared/stalker/*.test.ts
-(cd $EX && VITE_STALKER=1 npx vite build --outDir dist --emptyOutDir --logLevel error) >/dev/null 2>&1
-(cd $EX && VITE_STALKER=0 npx vite build --outDir dist-off --emptyOutDir --logLevel error) >/dev/null 2>&1
-green "flag on: API in the build" $BR check-build $EX/dist enabled
-green "flag off: API not in the build" $BR check-build $EX/dist-off disabled
-red "control: flag off, expected on" "absent" $BR check-build $EX/dist-off enabled
-red "control: flag on, expected off" "present" $BR check-build $EX/dist disabled
+printf '// Managed by agent-braille: update with braille install.\nexport {};\n' > $EX/src/shared/stalker/bootstrap.ts
+red "control: a file of the retired in-bundle runtime is reported" "no longer belongs" $BR check-runtime $EX
+green "install removes it" $BR install $EX
+red "control: the retired vite adapter is refused" "retired" $BR install $EX --adapter vite
+green "inject/stalker.js matches runtime/" $BR build-inject --check
+cp inject/stalker.js "$T/stalker.js.bak"; echo "// drift" >> inject/stalker.js
+red "control: a drifted injected script is reported" "differs from a build" $BR build-inject --check
+cp "$T/stalker.js.bak" inject/stalker.js
+(cd $EX && npx vite build --outDir dist --emptyOutDir --logLevel error) >/dev/null 2>&1
+green "the one build: API not in it" $BR check-build $EX/dist disabled
+red "control: enabled is never expected" "never carries" $BR check-build $EX/dist enabled
+rm -rf $EX/dist-on; cp -r $EX/dist $EX/dist-on; cp inject/stalker.js $EX/dist-on/assets/stalker.js
+red "control: a build that carries the runtime" "present" $BR check-build $EX/dist-on disabled
 red "control: no build proves nothing" "no build" $BR check-build "$T/none" disabled
 
 RUN="$BR run --base $BASE --out $T/runs"

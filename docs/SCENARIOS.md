@@ -10,7 +10,7 @@ Optional: `"onboarding": true` keeps tours and hints on.
 
 ## The loop
 
-1. `braille start --base http://localhost:5173` against a build with `VITE_STALKER=1`.
+1. `braille start --base http://localhost:5173` against any build: the runner injects `window.stalker`.
 2. First step: `braille step '{"goto": "/path"}'`.
 3. `ok: true`: the step is recorded and `observed` holds what is visible now. `ok: false`: not recorded, `error` says why. When an action happened and its `after` did not come true, only `goto` is accepted.
 4. Choose the next step **only from the last `observed`**. A testid that is not there does not exist.

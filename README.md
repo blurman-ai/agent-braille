@@ -46,7 +46,7 @@ It has four parts:
 
 | Part | What it does | Where |
 |---|---|---|
-| In-page API | `window.stalker`: `screen`, `busy`, `find`, `impl`, `text`, `page`, `layout`, `errors`, `act`, `tools`. Exists only in a build with `VITE_STALKER=1` | `runtime/` |
+| In-page API | `window.stalker`: `screen`, `busy`, `find`, `impl`, `text`, `page`, `layout`, `errors`, `act`, `tools`. Injected by the runner (`injectStalker`), never part of a build | `runtime/` |
 | Markup contract | screen root `data-testid="screen.<name>"` with `data-state` (`loading`, `ready`, `empty`, `error`); buttons `data-testid="<screen>.<action>"`; hidden state `data-fact` | `runtime/screenState.ts` |
 | Markup guard | a lint rule refuses an action button without a testid; a test checks names | `frontend/` |
 | Executor | runs scenarios, or one step at a time for a model; records API answers and replays a screen with no backend | `bin/braille.mjs`, `lib/` |
@@ -71,13 +71,9 @@ bash test.sh
 
 Written for the agent doing the work. Each step ends with a check; if it fails, fix that step before going on.
 
-1. **Install the runtime.** `node <braille>/bin/braille.mjs install <frontend>` copies it to `<frontend>/src/shared/stalker/`. `check-runtime <frontend>` later reports drift. For a Next.js frontend use `--adapter next`: the Vite bootstrap and browser tests are not copied into `src/`. Before v2 the bridge was `window.__agent`, the flag `VITE_AGENT_API` and the copy `src/shared/agent/`: `install` removes the old copy, the import and the flag in your build scripts you change yourself. `window.__agent` still points to `window.stalker` for players that have not moved yet.
-2. **Load it at the entry point, before the first request:**
-   ```ts
-   import { maybeInstallStalker } from "./shared/stalker/bootstrap";
-   maybeInstallStalker();
-   ```
-3. **Prove both builds.** Build with `VITE_STALKER=1`, run `braille check-build <dist> enabled`. Build without it, run `braille check-build <dist> disabled`. Production is always built without the flag. Plain esbuild keeps the module even with the flag off: on any bundler other than Vite this check decides, and the import has to be replaced with an empty module.
+1. **Install the application files.** `node <braille>/bin/braille.mjs install <frontend>` copies `app/` to `<frontend>/src/shared/stalker/`: the registry (`registerBusySource`, `registerDataSource` into `window.__stalkerExtensions`), the switches (`agentTurnedOff` reads `window.stalker.off`) and the screen-state vocabulary. None of it is instrumentation: it ships to production as is. `check-runtime <frontend>` later reports drift. An older install (bootstrap, runtime files, `src/shared/agent/`) is removed by `install`; the `VITE_STALKER` flag and the `maybeInstallStalker()` call you remove yourself.
+2. **Nothing at the entry point.** The runtime is never in the bundle: the runner injects `inject/stalker.js` with Playwright `addInitScript` before the application loads, so the first requests are seen too. Any agent tool on Playwright/CDP does the same: `import { injectStalker } from "<braille>/inject/index.mjs"; await injectStalker(context, { off: ["onboarding"] });`. `braille build-inject` rebuilds the script from `runtime/`; `build-inject --check` and `check-runtime` report drift.
+3. **Prove the build is clean.** One build for every environment: `braille check-build <dist> disabled`. There is no enabled build any more (dgtls/dgtlu_workspace#1337).
 4. **Declare what the page is busy with,** so the executor never sleeps. For React Query and React Router:
    ```ts
    registerBusySource("queries", () => queryClient.getQueryCache().findAll({ fetchStatus: "fetching", predicate: (q) => q.state.data === undefined }).length);
@@ -113,7 +109,8 @@ braille mutate <file> --base URL --replay-api DIR [--strict]
                                         break each recorded request in turn: is the scenario a real check?
 braille start --base URL                open a step session for a model
 braille step '<json>' | look | close    drive it
-braille install | check-runtime <frontend> [--adapter vite|next]
+braille install | check-runtime <frontend>
+braille build-inject [--check]
 braille check-build <dist> enabled|disabled
 braille selftest
 ```

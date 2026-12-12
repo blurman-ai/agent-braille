@@ -1,23 +1,15 @@
 // Managed by agent-braille: update with `braille install`.
 /**
- * What on the page has not finished yet. Sources are declared by those who know
- * their own state: the router - a navigation, the request client - loads and
- * submissions. The module has no dependencies: registration is cheap even in a
- * build without the agent object.
+ * What on the page has not finished yet and what its data layer knows. Sources are declared by the application
+ * through `app/registry.ts` into `window.__stalkerExtensions`; this module only reads them.
  */
-type BusySource = () => number;
-
-const sources = new Map<string, BusySource>();
-
-/** A source returns the number of unfinished items; 0 means idle. */
-export function registerBusySource(name: string, source: BusySource): void {
-  sources.set(name, source);
-}
+import { stalkerExtensions } from "../app/registry";
 
 /** Unfinished items per source; an empty object means the page is at rest. */
 export function busyOf(doc: Document): Record<string, number> {
   const busy: Record<string, number> = {};
-  for (const [name, source] of sources) {
+  const win = doc.defaultView ?? window;
+  for (const [name, source] of Object.entries(stalkerExtensions(win).busy)) {
     const count = source();
     if (count > 0) busy[name] = count;
   }
@@ -32,21 +24,9 @@ function endOf(animation: Animation): number {
   return typeof end === "number" ? end : Number.POSITIVE_INFINITY;
 }
 
-/** What the page's data layer knows about itself: requests and saves. A source hands over its snapshot as it is. */
-type DataSource = () => unknown;
-
-const dataSources = new Map<string, DataSource>();
-
-/**
- * The request client declares what it knows: `queries` (key, status, error, observers - does a screen show it),
- * `mutations` and `writes` (every non-GET call and its outcome). The executor compares them with what the screen says.
- */
-export function registerDataSource(name: string, source: DataSource): void {
-  dataSources.set(name, source);
-}
-
-export function dataOf(): Record<string, unknown> {
+/** Each data source's snapshot at the moment of the call. */
+export function dataOf(win: Window = window): Record<string, unknown> {
   const data: Record<string, unknown> = {};
-  for (const [name, source] of dataSources) data[name] = source();
+  for (const [name, source] of Object.entries(stalkerExtensions(win).data)) data[name] = source();
   return data;
 }

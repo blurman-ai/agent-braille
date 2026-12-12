@@ -5,7 +5,7 @@ import { QueryClient, useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, createBrowserRouter } from "react-router-dom";
 
-import { registerBusySource, registerDataSource } from "./shared/stalker/busy";
+import { registerBusySource, registerDataSource } from "./shared/stalker/registry";
 import { queryScreenState, screenFactProps, screenRootProps } from "./shared/stalker/screenState";
 
 export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
