@@ -1,5 +1,5 @@
 // Managed by agent-braille: update with `braille install`.
-import { SCREEN_FACT_ATTR, SCREEN_FACT_VALUE_ATTR, SCREEN_TESTID_PREFIX } from "./screenState";
+import { SCREEN_FACT_ATTR, SCREEN_FACT_VALUE_ATTR, SCREEN_TESTID_PREFIX } from "../app/screenState";
 import type {
   ActAction,
   ActResult,

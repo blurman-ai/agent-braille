@@ -7,9 +7,10 @@
  *       [--out DIR] [--record-api DIR | --replay-api DIR] [--storage-state FILE] [--values FILE]
  *   braille start --base URL [--storage-state FILE] [--values FILE]   open a step session in the background
  *   braille step '<step JSON>' | look | close  drive the session one step at a time
- *   braille install <frontend> [--adapter vite|next]   copy the runtime into <frontend>/src/shared/stalker
- *   braille check-runtime <frontend> [--adapter vite|next]   fail if the application's copy drifted
- *   braille check-build <dist> enabled|disabled   prove window.stalker is in or out of a build
+ *   braille install <frontend>                copy app/ (registry, switches, screen states) into <frontend>/src/shared/stalker
+ *   braille check-runtime <frontend>          fail if the application's copy or inject/stalker.js drifted
+ *   braille build-inject [--check]            build inject/stalker.js from runtime/ (the runner injects it)
+ *   braille check-build <dist> [disabled]     prove window.stalker is not in a build
  *   braille selftest                          control cases, no network
  *
  * Scenario format and rules for the model: docs/SCENARIOS.md.
@@ -20,7 +21,7 @@ import path from "node:path";
 
 import { fillValues } from "../lib/session.mjs";
 import { AFTER_KINDS, parseStep } from "../lib/steps.mjs";
-import { ADAPTERS, checkBuild, syncRuntime } from "../lib/install.mjs";
+import { ADAPTERS, RETIRED_ADAPTERS, checkBuild, syncInject, syncRuntime } from "../lib/install.mjs";
 import { faultsOf } from "../lib/api-records.mjs";
 
 const EXECUTOR = new URL("../lib/executor.mjs", import.meta.url).pathname;
@@ -83,6 +84,7 @@ function parseOptions(argv) {
     else if (argv[i] === "--loose") options.loose = true;
     else if (argv[i] === "--sensors") options.sensors = true;
     else if (argv[i] === "--strict") options.strict = true;
+    else if (argv[i] === "--check") options.check = true;
     else options.rest.push(argv[i]);
   }
   return options;
@@ -234,24 +236,30 @@ async function main() {
   }
   if (command === "selftest") return selftest();
   if (["install", "check-runtime"].includes(command) && options.adapter && !ADAPTERS.includes(options.adapter)) {
-    console.error(`--adapter is one of ${ADAPTERS.join(", ")}`);
+    console.error(RETIRED_ADAPTERS[options.adapter] ? `--adapter ${options.adapter}: ${RETIRED_ADAPTERS[options.adapter]}; the runner injects the runtime (injectStalker)` : `--adapter is one of ${ADAPTERS.join(", ")}`);
     return 2;
   }
   if (command === "install" && options.rest[0]) {
-    const problems = syncRuntime(options.rest[0], { install: true, adapter: options.adapter ?? "vite" });
+    const problems = syncRuntime(options.rest[0], { install: true });
     problems.forEach((problem) => console.log(problem));
-    if (!problems.length) console.log("runtime installed");
+    if (!problems.length) console.log("application files installed; the runtime is injected by the runner");
     return problems.length ? 1 : 0;
   }
   if (command === "check-runtime" && options.rest[0]) {
-    const problems = syncRuntime(options.rest[0], { adapter: options.adapter ?? "vite" });
+    const problems = [...syncRuntime(options.rest[0]), ...(await syncInject({ check: true }))];
     problems.forEach((problem) => console.log(problem));
     return problems.length ? 1 : 0;
   }
-  if (command === "check-build" && options.rest[1]) {
-    const problems = checkBuild(options.rest[0], options.rest[1]);
+  if (command === "build-inject") {
+    const problems = await syncInject({ check: options.check });
     problems.forEach((problem) => console.log(problem));
-    if (!problems.length) console.log(`build ${options.rest[1]}: ok`);
+    if (!problems.length) console.log(options.check ? "inject/stalker.js matches runtime/" : "inject/stalker.js built");
+    return problems.length ? 1 : 0;
+  }
+  if (command === "check-build" && options.rest[0]) {
+    const problems = checkBuild(options.rest[0], options.rest[1] ?? "disabled");
+    problems.forEach((problem) => console.log(problem));
+    if (!problems.length) console.log("build disabled: ok");
     return problems.length ? 1 : 0;
   }
   if (command === "check" && options.rest[0]) return check(options.rest[0]);

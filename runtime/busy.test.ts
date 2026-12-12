@@ -1,7 +1,8 @@
 // Managed by agent-braille: update with `braille install`.
 import { describe, expect, it } from "vitest";
 
-import { busyOf, dataOf, registerBusySource, registerDataSource } from "./busy";
+import { registerBusySource, registerDataSource } from "../app/registry";
+import { busyOf, dataOf } from "./busy";
 
 describe("busyOf", () => {
   it("names a source with unfinished work and stays silent about idle ones", () => {
@@ -12,6 +13,14 @@ describe("busyOf", () => {
     expect(busyOf(document)).not.toHaveProperty("test-free");
     pending = 0;
     expect(busyOf(document)).not.toHaveProperty("test-pending");
+  });
+});
+
+describe("registry on window", () => {
+  it("a source registered before the runtime loaded is seen by it: the runtime is a separate copy", () => {
+    window.__stalkerExtensions = { busy: { early: () => 3 }, data: {} };
+    expect(busyOf(document)).toMatchObject({ early: 3 });
+    delete window.__stalkerExtensions;
   });
 });
 

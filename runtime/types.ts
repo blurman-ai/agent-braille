@@ -140,6 +140,8 @@ export type StalkerApi = {
   busy: () => Record<string, number>;
   /** Snapshots of the page's data layer per source (`registerDataSource`); empty when nothing is registered. */
   data?: () => Record<string, unknown>;
+  /** What the runner turned off on the page (`injectStalker(context, { off })`), e.g. `["onboarding"]`. */
+  off: readonly string[];
   find: (query: ElementQuery) => ElementInfo[];
   impl: () => ImplInfo;
   layout: (a: string, b: string) => LayoutInfo | null;
@@ -154,7 +156,7 @@ export type StalkerApi = {
 
 /** A tool in the form of the W3C WebMCP draft. */
 export type StalkerToolDescriptor = {
-  name: keyof Omit<StalkerApi, "tools" | "data">;
+  name: keyof Omit<StalkerApi, "tools" | "data" | "off">;
   description: string;
   inputSchema: Record<string, unknown>;
 };

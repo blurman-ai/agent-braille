@@ -1,4 +1,5 @@
 // Managed by agent-braille: update with `braille install`.
+import { stalkerExtensions } from "../app/registry";
 import { busyOf, dataOf } from "./busy";
 import { startErrorsLog } from "./errorsLog";
 import { actOn, findInfos, implInfoOf, layoutOf, pageInfoOf, screenInfoOf, textOf } from "./inspect";
@@ -27,10 +28,10 @@ export function createStalker(win: Window & typeof globalThis): StalkerApi & { d
   const doc = win.document;
   const log = startErrorsLog(win);
   return {
-    version: "agent-braille.v3",
+    version: "agent-braille.v4",
     screen: () => screenInfoOf(doc),
     busy: () => busyOf(doc),
-    data: () => dataOf(),
+    data: () => dataOf(win),
     find: (query: ElementQuery) => findInfos(doc, query ?? {}),
     impl: () => implInfoOf(doc),
     layout: (a, b) => layoutOf(doc, a, b),
@@ -38,6 +39,7 @@ export function createStalker(win: Window & typeof globalThis): StalkerApi & { d
     page: () => pageInfoOf(doc),
     errors: options => log.read(options),
     act: (target: string | ElementQuery, action: ActAction, value?: string) => actOn(doc, target, action, value),
+    off: [...(stalkerExtensions(win).off ?? [])],
     tools: STALKER_TOOLS,
     dispose: log.dispose,
   };
@@ -66,7 +68,7 @@ function callTool(api: StalkerApi, name: StalkerToolDescriptor["name"], input: R
   }
 }
 
-/** Installs `window.stalker`. Called only from `bootstrap.ts` when `VITE_STALKER=1`. */
+/** Installs `window.stalker`. Called only from the injected script (`runtime/inject.ts`), never from the application bundle. */
 export function installStalker(win: Window & typeof globalThis = window): void {
   if (win.stalker) return;
   const { dispose, ...api } = createStalker(win);
