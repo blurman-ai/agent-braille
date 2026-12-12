@@ -73,7 +73,7 @@ export const STALKER_TOOLS: ReadonlyArray<StalkerToolDescriptor> = [
   {
     name: "page",
     description:
-      "Document and viewport size: scroll and client width and height, and whether horizontal overflow exists.",
+      "Document and viewport size: scroll and client width and height; horizontal overflow is measured against the viewport width handed to the runner.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {

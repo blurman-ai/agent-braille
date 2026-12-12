@@ -394,8 +394,9 @@ export function textOf(doc: Document, on?: string | ElementQuery): TextResult {
   return { ok: true, text: squash(scopes.map(visibleTextWithin).join(" ")) };
 }
 
-/** Document and viewport size for horizontal overflow checks. */
-export function pageInfoOf(doc: Document): PageInfo {
+/** Document and viewport size for horizontal overflow checks. `viewportWidth` is the width given to the browser context. */
+export function pageInfoOf(doc: Document, viewportWidth: number): PageInfo {
+  if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) throw new Error("viewportWidth is a positive number");
   const root = doc.scrollingElement ?? doc.documentElement;
   const page = {
     scrollWidth: root.scrollWidth,
@@ -403,7 +404,7 @@ export function pageInfoOf(doc: Document): PageInfo {
     scrollHeight: root.scrollHeight,
     clientHeight: root.clientHeight,
   };
-  return { ...page, overflowX: page.scrollWidth > page.clientWidth };
+  return { ...page, overflowX: page.scrollWidth > viewportWidth };
 }
 
 /** Implementation marks of controls on the current screen. */

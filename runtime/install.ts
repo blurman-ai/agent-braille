@@ -36,7 +36,11 @@ export function createStalker(win: Window & typeof globalThis): StalkerApi & { d
     impl: () => implInfoOf(doc),
     layout: (a, b) => layoutOf(doc, a, b),
     text: on => textOf(doc, on),
-    page: () => pageInfoOf(doc),
+    page: () => {
+      const viewportWidth = stalkerExtensions(win).viewportWidth;
+      if (viewportWidth === undefined) throw new Error("viewportWidth is missing: pass the browser context width to injectStalker");
+      return pageInfoOf(doc, viewportWidth);
+    },
     errors: options => log.read(options),
     act: (target: string | ElementQuery, action: ActAction, value?: string) => actOn(doc, target, action, value),
     off: [...(stalkerExtensions(win).off ?? [])],

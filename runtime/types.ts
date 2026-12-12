@@ -115,7 +115,7 @@ export type TextResult =
   | { ok: true; text: string }
   | { ok: false; error: "not_found" | "ambiguous" };
 
-/** Document and viewport size; `overflowX` means horizontal overflow. */
+/** Document and viewport size; `overflowX` is measured against the viewport width handed to the runner. */
 export type PageInfo = {
   scrollWidth: number;
   clientWidth: number;

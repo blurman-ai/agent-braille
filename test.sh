@@ -44,6 +44,49 @@ green "inject/stalker.js matches runtime/" $BR build-inject --check
 cp inject/stalker.js "$T/stalker.js.bak"; echo "// drift" >> inject/stalker.js
 red "control: a drifted injected script is reported" "differs from a build" $BR build-inject --check
 cp "$T/stalker.js.bak" inject/stalker.js
+cat > "$T/mobile-overflow.mjs" <<'EOF'
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
+const root = process.argv[2];
+const require = createRequire(path.join(root, "package.json"));
+const { chromium } = require("playwright-core");
+const { injectStalker } = await import(pathToFileURL(path.join(root, "inject/index.mjs")));
+const { chromeOption, domQuiet, performStep } = await import(pathToFileURL(path.join(root, "lib/browser.mjs")));
+
+const browser = await chromium.launch({ ...chromeOption(process.env), args: ["--no-sandbox"] });
+try {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await injectStalker(context, { viewportWidth: 390 });
+  const page = await context.newPage();
+  const wide = '<meta name="viewport" content="width=561,initial-scale=1"><style>html,body{margin:0;width:561px;overflow-x:hidden}</style><div data-testid="screen.wide" data-state="ready"><div style="width:561px;height:20px">x</div></div>';
+  await page.goto("data:text/html," + encodeURIComponent(wide));
+  await domQuiet(page, 100, 1000);
+  const info = await page.evaluate(() => window.stalker.page());
+  if (!(info.clientWidth > 390 && info.scrollWidth === info.clientWidth)) throw new Error(`control did not reproduce hidden mobile overflow: ${JSON.stringify(info)}`);
+  if (!info.overflowX) throw new Error(`overflowX is false on a 561px page in a 390px viewport: ${JSON.stringify(info)}`);
+  const geometryError = await performStep(page, "data:", { kind: "geometry", target: true }).then(() => null, (error) => error.message);
+  if (!geometryError?.includes("horizontal overflow 561 > 390")) throw new Error(`geometry did not name the mobile overflow: ${geometryError}`);
+  await context.close();
+
+  const changingContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await injectStalker(changingContext, { viewportWidth: 390 });
+  const changingPage = await changingContext.newPage();
+  const changing = '<meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0}</style><div id="x" style="width:360px;height:20px">x</div><script>window.addEventListener("load", () => { for (const [index, width] of [460, 561].entries()) setTimeout(() => { document.getElementById("x").style.width = `${width}px`; }, 150 * (index + 1)); });</scr' + 'ipt>';
+  await changingPage.goto("data:text/html," + encodeURIComponent(changing));
+  const started = Date.now();
+  await domQuiet(changingPage, 150, 2000);
+  const quietMs = Date.now() - started;
+  const after = await changingPage.evaluate(() => window.stalker.page());
+  if (quietMs < 250) throw new Error(`domQuiet returned before the mutations finished after ${quietMs} ms`);
+  if (!(after.scrollWidth > 500 && after.overflowX)) throw new Error(`the measurement did not wait for the final layout: ${JSON.stringify(after)}`);
+  await changingContext.close();
+} finally {
+  await browser.close();
+}
+EOF
+green "mobile emulation: overflowX measured against the configured viewport after the layout settles" node "$T/mobile-overflow.mjs" "$ROOT"
 (cd $EX && npx vite build --outDir dist --emptyOutDir --logLevel error) >/dev/null 2>&1
 green "the one build: API not in it" $BR check-build $EX/dist disabled
 red "control: enabled is never expected" "never carries" $BR check-build $EX/dist enabled
