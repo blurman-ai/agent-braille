@@ -5,6 +5,7 @@
  * page by the scenario runner (`injectStalker`) and is a separate copy of the code, so a module-level map
  * would stay empty for it. Whoever loads first creates the object; without the runner it is one empty object.
  * The module has no dependencies and carries no instrumentation: it ships to production as is.
+ * Without `window` (server-side prerender) registration is a no-op: there is no page and no runner.
  */
 export type BusySource = () => number;
 export type DataSource = () => unknown;
@@ -25,6 +26,7 @@ export function stalkerExtensions(win: Window = window): StalkerExtensions {
 
 /** A source returns the number of unfinished items; 0 means idle. */
 export function registerBusySource(name: string, source: BusySource): void {
+  if (typeof window === "undefined") return;
   stalkerExtensions().busy[name] = source;
 }
 
@@ -33,5 +35,6 @@ export function registerBusySource(name: string, source: BusySource): void {
  * `mutations` and `writes` (every non-GET call and its outcome). The executor compares them with what the screen says.
  */
 export function registerDataSource(name: string, source: DataSource): void {
+  if (typeof window === "undefined") return;
   stalkerExtensions().data[name] = source;
 }
