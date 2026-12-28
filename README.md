@@ -51,7 +51,7 @@ It has four parts:
 | Markup guard | a lint rule refuses an action button without a testid; a test checks names | `frontend/` |
 | Executor | runs scenarios, or one step at a time for a model; records API answers and replays a screen with no backend | `bin/braille.mjs`, `lib/` |
 
-`find` matches an accessible name exactly by default (`contains: true` asks for a substring), and `act` takes the same query object as `find`; more than one visible match is `ambiguous`, not a silent first hit. Password and secret-named fields never expose their value. `clipped` means an overflow ancestor cuts the element; `page()` carries document and viewport size, and `text()` the visible text.
+`find` matches an accessible name exactly by default (`contains: true` asks for a substring), and `act` takes the same query object as `find`; more than one reachable match is `ambiguous`, not a silent first hit; a match covered by an open dialog's overlay does not count when another one is reachable. Password and secret-named fields never expose their value. `clipped` means an overflow ancestor cuts the element; `page()` carries document and viewport size, and `text()` the visible text.
 
 Tested on Chromium with a Vite build. The example in `examples/react-mantine` uses React, Mantine, React Query and React Router. The runtime has no framework dependency, but other bundlers and UI libraries are not tested here: see [Limits](#limits).
 

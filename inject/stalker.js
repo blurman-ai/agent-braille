@@ -567,7 +567,11 @@
       const rect = describeElement(el).rect;
       return rect.w > 0 && rect.h > 0;
     });
-    const effective = shown.length ? shown : hits;
+    let effective = shown.length ? shown : hits;
+    if (effective.length > 1) {
+      const reachable = effective.filter((el) => !describeElement(el).occludedBy.length);
+      if (reachable.length) effective = reachable;
+    }
     if (!effective.length) return { ok: false, error: "not_found" };
     if (effective.length > 1) return { ok: false, error: "ambiguous" };
     return effective[0];
