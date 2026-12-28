@@ -542,7 +542,13 @@ function resolveTarget(doc: Document, target: string | ElementQuery): Element | 
     const rect = describeElement(el).rect;
     return rect.w > 0 && rect.h > 0;
   });
-  const effective = shown.length ? shown : hits;
+  let effective = shown.length ? shown : hits;
+  if (effective.length > 1) {
+    // The same name in an open dialog and on the page beneath its overlay: the covered one does not count.
+    // A match outside the viewport is not covered, a person can scroll to it: it stays ambiguous.
+    const reachable = effective.filter(el => !describeElement(el).occludedBy.length);
+    if (reachable.length) effective = reachable;
+  }
   if (!effective.length) return { ok: false, error: "not_found" };
   if (effective.length > 1) return { ok: false, error: "ambiguous" };
   return effective[0];

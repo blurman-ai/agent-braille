@@ -328,6 +328,40 @@ describe("actOn", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  function sameNameTwice() {
+    document.body.innerHTML = `<button id="page">Archive</button><div id="overlay"></div><div role="dialog"><button id="dialog">Archive</button></div>`;
+    const beneath = document.getElementById("page")!;
+    const inDialog = document.getElementById("dialog")!;
+    stubRect(beneath, 0, 0, 80, 20);
+    stubRect(inDialog, 200, 200, 80, 20);
+    const clicked: string[] = [];
+    for (const el of [beneath, inDialog]) el.addEventListener("click", () => clicked.push(el.id));
+    return { beneath, inDialog, clicked };
+  }
+
+  it("the same button in a dialog and beneath its overlay: the reachable one is clicked", () => {
+    const { inDialog, clicked } = sameNameTwice();
+    const overlay = document.getElementById("overlay")!;
+    stubTopmost((x) => (x >= 200 ? inDialog : overlay));
+    expect(actOn(document, { role: "button", name: "Archive" }, "click")).toEqual({ ok: true });
+    expect(clicked).toEqual(["dialog"]);
+  });
+
+  it("control case: two reachable matches stay ambiguous", () => {
+    const { beneath, inDialog, clicked } = sameNameTwice();
+    stubTopmost((x) => (x >= 200 ? inDialog : beneath));
+    expect(actOn(document, { role: "button", name: "Archive" }, "click")).toEqual({ ok: false, error: "ambiguous" });
+    expect(clicked).toEqual([]);
+  });
+
+  it("control case: a match below the fold is not covered and stays ambiguous", () => {
+    const { beneath, inDialog, clicked } = sameNameTwice();
+    stubRect(beneath, 0, 5000, 80, 20);
+    stubTopmost((_x, y) => (y > 768 ? null : inDialog));
+    expect(actOn(document, { role: "button", name: "Archive" }, "click")).toEqual({ ok: false, error: "ambiguous" });
+    expect(clicked).toEqual([]);
+  });
+
   it("a disabled button and an unknown testid", () => {
     document.body.innerHTML = `<button data-testid="b" disabled>OK</button>`;
     expect(actOn(document, "b", "click")).toEqual({ ok: false, error: "disabled" });
