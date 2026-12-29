@@ -145,6 +145,7 @@ braille selftest
 - `screen()` returns every element: about 220 bytes each, so a 1000-row screen answers with 218 KB in 59 ms. On long lists, ask `find({testid})`, which took 1 ms there, or paginate.
 - Chromium only, one window size (1440×1000).
 - Only Vite is tested. The runtime is plain DOM code, but other bundlers need their own flag handling.
+- An SVG scheme (a mimic) is verified on one `<svg>`: a round, a diagonal, a `<use>` and a nested-`<svg>` symbol, each with a neighbouring figure over the corner of its box, and a dialog over one. `act` clicks `<g role="button">`; the neighbour is not a cover, the dialog is. The click goes to the center of the box, so it must be the symbol's own: a ring or a pipe of two lines reports the background under that point as a cover. Give such a group an invisible hit rect (`fill="transparent"`) or `pointer-events: bounding-box`.
 - The lint guard is passed by `{...props}` and by wrappers under names you did not list.
 - `--sensors` does not see a save after which the list was not reloaded: what a save changes is declared only by the invalidation call, and the missing call is the defect itself.
 - A recorded API does not test the backend: compare recordings with your API schema separately.

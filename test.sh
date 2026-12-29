@@ -87,6 +87,94 @@ try {
 }
 EOF
 green "mobile emulation: overflowX measured against the configured viewport after the layout settles" node "$T/mobile-overflow.mjs" "$ROOT"
+cat > "$T/svg-scheme.mjs" <<'EOF'
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
+const root = process.argv[2];
+const require = createRequire(path.join(root, "package.json"));
+const { chromium } = require("playwright-core");
+const { injectStalker } = await import(pathToFileURL(path.join(root, "inject/index.mjs")));
+const { chromeOption } = await import(pathToFileURL(path.join(root, "lib/browser.mjs")));
+
+// The scheme of agent-braille#14: a round, a diagonal, a <use> and a nested-<svg> symbol, a neighbouring figure
+// over the corner of each box, HTML in a foreignObject, and a dialog to put over a symbol.
+const scheme = `<style>html,body{margin:0}</style>
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="300" viewBox="0 0 560 300">
+  <rect width="560" height="300" fill="#eee"/>
+  <defs><g id="fan-symbol"><circle r="20"/><circle r="7" fill="#fff"/></g></defs>
+  <g data-testid="pump" role="button" aria-label="Pump" tabindex="0"><title>Pump</title><circle cx="80" cy="100" r="40"/></g>
+  <rect data-testid="pipe" x="100" y="134" width="100" height="10"/>
+  <g data-testid="valve" role="button" aria-label="Valve" transform="rotate(45 250 100)"><rect x="215" y="85" width="70" height="30"/></g>
+  <rect data-testid="hose" x="270" y="128" width="130" height="12"/>
+  <g data-testid="fan" role="button" aria-label="Fan"><use href="#fan-symbol" x="450" y="100"/></g>
+  <rect data-testid="duct" x="440" y="110" width="100" height="10"/>
+  <svg x="280" y="160" width="200" height="100" viewBox="0 0 400 200"><g data-testid="lamp" role="button" aria-label="Lamp"><circle cx="100" cy="100" r="60"/></g><rect data-testid="cable" x="130" y="150" width="200" height="20"/></svg>
+  <foreignObject x="10" y="10" width="120" height="30"><button data-testid="html" xmlns="http://www.w3.org/1999/xhtml">HTML</button></foreignObject>
+</svg>
+<div data-testid="dialog" role="dialog" aria-label="Equipment" style="display:none;position:absolute;background:#ccc"></div>`;
+/** A symbol and the neighbouring figure that lies over the corner of its box. */
+const SYMBOLS = [["pump", "pipe"], ["valve", "hose"], ["fan", "duct"], ["lamp", "cable"]];
+const CHAIN = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
+const chainOf = (testid) => CHAIN.map((type) => `${testid}:${type}`);
+const DIALOG = [{ testid: "dialog", role: "dialog", name: "Equipment", tag: "div" }];
+const COVERED = { ok: false, error: "occluded", occludedBy: DIALOG };
+
+const browser = await chromium.launch({ ...chromeOption(process.env), args: ["--no-sandbox"] });
+try {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  await injectStalker(context, { viewportWidth: 1440 });
+  const page = await context.newPage();
+  await page.goto("data:text/html," + encodeURIComponent(scheme));
+  await page.evaluate((types) => {
+    window.__events = [];
+    for (const el of document.querySelectorAll("[data-testid]")) {
+      for (const type of types) el.addEventListener(type, (event) => window.__events.push(`${el.getAttribute("data-testid")}:${event.type}`));
+    }
+  }, CHAIN);
+  const probe = await page.evaluate((symbols) => {
+    // what lies at the center and at the bottom-right corner of a symbol's box: the symbol itself, or who is on top
+    const top = (testid, where) => {
+      const el = document.querySelector(`[data-testid="${testid}"]`);
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(where === "center" ? r.x + r.width / 2 : r.right - 1, where === "center" ? r.y + r.height / 2 : r.bottom - 1);
+      return hit.closest(`[data-testid="${testid}"]`) === el ? testid : hit.getAttribute("data-testid") ?? hit.tagName.toLowerCase();
+    };
+    return symbols.map(([testid, figure]) => ({ testid, figure, center: top(testid, "center"), corner: top(testid, "corner"), covers: window.stalker.find({ testid })[0].occludedBy }));
+  }, SYMBOLS);
+  // the control reproduces the issue: the center is the symbol's own, a neighbouring figure of the same scheme lies over the corner
+  const geometry = probe.every(({ testid, figure, center, corner }) => center === testid && corner === figure);
+  if (!geometry) throw new Error(`control did not reproduce the scheme: ${JSON.stringify(probe)}`);
+  const covered = probe.filter((one) => one.covers.length);
+  if (covered.length) throw new Error(`a neighbouring figure over the corner is reported as a cover: ${JSON.stringify(covered)}`);
+  const acted = await page.evaluate((symbols) => ({
+    results: [window.stalker.act("html", "click"), ...symbols.map(([testid]) => window.stalker.act(testid, "click"))],
+    events: window.__events,
+  }), SYMBOLS);
+  if (JSON.stringify(acted.results) !== JSON.stringify(acted.results.map(() => ({ ok: true })))) throw new Error(`act on a symbol of the scheme: ${JSON.stringify(acted.results)}`);
+  if (JSON.stringify(acted.events) !== JSON.stringify([chainOf("html"), ...SYMBOLS.map(([testid]) => chainOf(testid))].flat())) throw new Error(`the page did not get the user's path: ${JSON.stringify(acted.events)}`);
+  const dialog = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="dialog"]');
+    const place = (x, y, w, h) => Object.assign(el.style, { display: "block", left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+    const judge = () => ({ by: window.stalker.find({ testid: "pump" })[0].occludedBy, act: window.stalker.act("pump", "click") });
+    window.__events = [];
+    place(60, 90, 40, 20); // over the center of the pump
+    const center = judge();
+    place(100, 120, 20, 20); // over the bottom-right corner of its box only
+    const corner = judge();
+    el.style.display = "none";
+    return { center, corner, gone: window.stalker.act("pump", "click"), events: window.__events };
+  });
+  if (JSON.stringify(dialog.center) !== JSON.stringify({ by: DIALOG, act: COVERED })) throw new Error(`a dialog over the center: ${JSON.stringify(dialog.center)}`);
+  if (JSON.stringify(dialog.corner) !== JSON.stringify({ by: DIALOG, act: COVERED })) throw new Error(`a dialog over a corner: ${JSON.stringify(dialog.corner)}`);
+  if (JSON.stringify([dialog.gone, dialog.events]) !== JSON.stringify([{ ok: true }, chainOf("pump")])) throw new Error(`after the dialog is gone: ${JSON.stringify(dialog)}`);
+  await context.close();
+} finally {
+  await browser.close();
+}
+EOF
+green "SVG scheme: a symbol is clicked, a neighbour over the corner of its box is no cover, a dialog over it is" node "$T/svg-scheme.mjs" "$ROOT"
 (cd $EX && npx vite build --outDir dist --emptyOutDir --logLevel error) >/dev/null 2>&1
 green "the one build: API not in it" $BR check-build $EX/dist disabled
 red "control: enabled is never expected" "never carries" $BR check-build $EX/dist enabled

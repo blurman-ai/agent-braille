@@ -35,7 +35,7 @@ export type ElementInfo = {
   value?: string;
   /** Position in document order: used to check that one text comes before another. */
   domIndex: number;
-  /** Covering elements at the center and corners of the box; empty means not covered. */
+  /** Covering elements at the center and corners of the box (a corner under a figure of the same `<svg>` does not count); empty means not covered. */
   occludedBy: Occluder[];
   /** An overflow ancestor cuts part of the element away. */
   clipped: boolean;
