@@ -116,6 +116,76 @@ describe("overlap", () => {
   });
 });
 
+describe("overlap on an SVG scheme", () => {
+  /** A round symbol and figures that may lie over the corner of its box. jsdom has no layout: what lies on top is set by hand. */
+  function setup() {
+    document.body.innerHTML = `
+      <svg>
+        <g data-testid="pump" role="button" aria-label="Pump"><circle cx="80" cy="100" r="40"/></g>
+        <rect data-testid="pipe" x="100" y="134" width="300" height="10"/>
+        <svg><rect data-testid="hose" width="300" height="10"/></svg>
+        <g role="menu"><rect data-testid="command" width="300" height="10"/></g>
+      </svg>
+      <svg><rect data-testid="icon" width="20" height="20"/></svg>
+      <div data-testid="dialog" role="dialog" aria-label="Equipment"></div>
+      <button data-testid="html">OK</button>`;
+    const byTestid = (testid: string) => document.querySelector(`[data-testid="${testid}"]`)!;
+    const pump = byTestid("pump");
+    const html = byTestid("html");
+    stubRect(pump, 40, 60, 80, 80);
+    stubRect(html, 0, 0, 80, 20);
+    return { pump, circle: pump.querySelector("circle")!, html, pipe: byTestid("pipe"), hose: byTestid("hose"), command: byTestid("command"), icon: byTestid("icon"), dialog: byTestid("dialog") };
+  }
+
+  /** One figure over the bottom-right corner of the pump's box; the rest of the box is the pump's own circle. */
+  function overCorner(cover: Element, circle: Element) {
+    stubTopmost((x, y) => (x >= 100 && y >= 130 ? cover : circle));
+  }
+
+  it("a neighbouring figure of the same scheme over the corner of a round symbol is not a cover, and the symbol is clicked", () => {
+    const { pump, circle, pipe } = setup();
+    overCorner(pipe, circle);
+    expect(describeElement(pump).occludedBy).toEqual([]);
+    const onClick = vi.fn();
+    pump.addEventListener("click", onClick);
+    expect(actOn(document, "pump", "click")).toEqual({ ok: true });
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("a figure in a nested <svg> belongs to the same scheme", () => {
+    const { pump, circle, hose } = setup();
+    overCorner(hose, circle);
+    expect(occludedByOf(pump)).toEqual([]);
+  });
+
+  it("control case: the center under a neighbouring figure is a cover, in the same scheme too", () => {
+    const { pump, circle, pipe } = setup();
+    stubTopmost((x, y) => (x === 80 && y === 100 ? pipe : circle));
+    expect(occludedByOf(pump)).toEqual([{ testid: "pipe", role: null, name: "", tag: "rect" }]);
+  });
+
+  it("control case: a corner under a foreign layer (a dialog, a menu) is a cover", () => {
+    const { pump, circle, dialog, command } = setup();
+    overCorner(dialog, circle);
+    expect(occludedByOf(pump)).toEqual([{ testid: "dialog", role: "dialog", name: "Equipment", tag: "div" }]);
+    // a menu drawn inside the scheme itself is a layer too
+    overCorner(command, circle);
+    expect(occludedByOf(pump)).toEqual([{ testid: "command", role: null, name: "", tag: "rect" }]);
+  });
+
+  it("control case: a figure of another scheme over the corner is a cover", () => {
+    const { pump, circle, icon } = setup();
+    overCorner(icon, circle);
+    expect(occludedByOf(pump)).toEqual([{ testid: "icon", role: null, name: "", tag: "rect" }]);
+  });
+
+  it("control case: an HTML element with a corner under a figure of a scheme is covered", () => {
+    const { html, icon } = setup();
+    stubTopmost(x => (x >= 40 ? icon : html));
+    expect(occludedByOf(html)).toEqual([{ testid: "icon", role: null, name: "", tag: "rect" }]);
+  });
+});
+
 describe("box, viewport, clipping", () => {
   it("inViewport: true inside the window, false below it, false for a zero box", () => {
     document.body.innerHTML = `<i id="in"></i><i id="below"></i><i id="zero"></i>`;
@@ -312,6 +382,21 @@ describe("actOn", () => {
     document.querySelector("button")!.addEventListener("click", onClick);
     expect(actOn(document, "b", "click")).toEqual({ ok: true });
     expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("an SVG symbol (<g role=\"button\">) is clicked: the listener gets the chain and click, the answer is ok", () => {
+    document.body.innerHTML = `<svg><g data-testid="pump" role="button" aria-label="Pump"><circle cx="80" cy="100" r="40"/></g></svg>`;
+    const pump = document.querySelector("g")!;
+    stubTopmost(() => pump.firstElementChild!);
+    const seen: Event[] = [];
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+      pump.addEventListener(type, event => seen.push(event));
+    }
+    expect(actOn(document, "pump", "click")).toEqual({ ok: true });
+    expect(seen.map(event => event.type)).toEqual(["pointerdown", "mousedown", "pointerup", "mouseup", "click"]);
+    const click = seen[4] as MouseEvent;
+    expect(click).toBeInstanceOf(MouseEvent);
+    expect([click.bubbles, click.cancelable]).toEqual([true, true]);
   });
 
   it("control case: click on a covered button is rejected with the name of the covering element", () => {

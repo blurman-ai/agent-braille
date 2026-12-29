@@ -182,29 +182,50 @@ function describeOccluder(el: Element): Occluder {
   };
 }
 
+/** The scheme an element belongs to: the outermost `<svg>` around it; null for an HTML element outside any scheme. */
+function schemeOf(el: Element): Element | null {
+  let svg = el.closest("svg");
+  while (svg?.parentElement?.closest("svg")) svg = svg.parentElement.closest("svg");
+  return svg ?? null;
+}
+
 /**
  * What lies on top of an element: `elementFromPoint` at the center and at the
  * four corners of the box (inset by a pixel). The element itself, its
  * descendants and its ancestors do not count as covering: an ancestor on top
  * means clipping, not a foreign layer.
+ *
+ * A corner under a figure of the same scheme (the same `<svg>`) is not a cover:
+ * the box of a round or diagonal symbol has empty corners, and a neighbouring
+ * figure shows through them. The center is judged without this exception, and
+ * so is a corner under a layer on top of the scheme (a dialog, a menu).
  */
 export function occludedByOf(el: Element, rect: Rect = exactRectOf(el)): Occluder[] {
   if (rect.w <= 0 || rect.h <= 0) return [];
   const doc = el.ownerDocument;
   const inset = Math.min(1, rect.w / 2, rect.h / 2);
-  const points: Array<[number, number]> = [
-    [rect.x + rect.w / 2, rect.y + rect.h / 2],
+  const center: [number, number] = [rect.x + rect.w / 2, rect.y + rect.h / 2];
+  const corners: Array<[number, number]> = [
     [rect.x + inset, rect.y + inset],
     [rect.x + rect.w - inset, rect.y + inset],
     [rect.x + inset, rect.y + rect.h - inset],
     [rect.x + rect.w - inset, rect.y + rect.h - inset],
   ];
+  const scheme = schemeOf(el);
   const found = new Map<Element, Occluder>();
-  for (const [px, py] of points) {
+  const add = (px: number, py: number, corner = false) => {
     const hit = doc.elementFromPoint(px, py);
-    if (!hit || hit === el || el.contains(hit) || hit.contains(el)) continue;
+    if (!hit || hit === el || el.contains(hit) || hit.contains(el)) return;
+    // The corner of a symbol's box is usually empty (a circle, a diagonal): a neighbouring figure of
+    // the same scheme shows through it. A layer on top (a dialog, a menu) is a cover wherever it lies.
+    if (corner && scheme && schemeOf(hit) === scheme) {
+      const layer = hit.closest(OVERLAY_SELECTOR);
+      if (!layer || layer.contains(el)) return;
+    }
     if (!found.has(hit)) found.set(hit, describeOccluder(hit));
-  }
+  };
+  add(...center);
+  for (const [px, py] of corners) add(px, py, true);
   return Array.from(found.values());
 }
 
@@ -574,10 +595,10 @@ export function actOn(doc: Document, target: string | ElementQuery, action: ActA
       return { ok: false, error: "occluded", occludedBy: info.occludedBy };
     }
     (el as HTMLElement).focus?.();
-    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+    // `click()` is HTMLElement only; an SVG symbol (`<g role="button">`) takes the same dispatched event.
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
       dispatchMouse(el, type);
     }
-    (el as HTMLElement).click();
     return { ok: true };
   }
   const isField =

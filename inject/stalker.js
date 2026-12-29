@@ -290,23 +290,35 @@
       tag: el.tagName.toLowerCase()
     };
   }
+  function schemeOf(el) {
+    let svg = el.closest("svg");
+    while (svg?.parentElement?.closest("svg")) svg = svg.parentElement.closest("svg");
+    return svg ?? null;
+  }
   function occludedByOf(el, rect = exactRectOf(el)) {
     if (rect.w <= 0 || rect.h <= 0) return [];
     const doc = el.ownerDocument;
     const inset = Math.min(1, rect.w / 2, rect.h / 2);
-    const points = [
-      [rect.x + rect.w / 2, rect.y + rect.h / 2],
+    const center = [rect.x + rect.w / 2, rect.y + rect.h / 2];
+    const corners = [
       [rect.x + inset, rect.y + inset],
       [rect.x + rect.w - inset, rect.y + inset],
       [rect.x + inset, rect.y + rect.h - inset],
       [rect.x + rect.w - inset, rect.y + rect.h - inset]
     ];
+    const scheme = schemeOf(el);
     const found = /* @__PURE__ */ new Map();
-    for (const [px, py] of points) {
+    const add = (px, py, corner = false) => {
       const hit = doc.elementFromPoint(px, py);
-      if (!hit || hit === el || el.contains(hit) || hit.contains(el)) continue;
+      if (!hit || hit === el || el.contains(hit) || hit.contains(el)) return;
+      if (corner && scheme && schemeOf(hit) === scheme) {
+        const layer = hit.closest(OVERLAY_SELECTOR);
+        if (!layer || layer.contains(el)) return;
+      }
       if (!found.has(hit)) found.set(hit, describeOccluder(hit));
-    }
+    };
+    add(...center);
+    for (const [px, py] of corners) add(px, py, true);
     return Array.from(found.values());
   }
   var SECRET_FIELD = /парол|pass(word|wd|code)?|secret|token|cookie|api[-_]?key/i;
@@ -594,10 +606,9 @@
         return { ok: false, error: "occluded", occludedBy: info.occludedBy };
       }
       el.focus?.();
-      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
         dispatchMouse(el, type);
       }
-      el.click();
       return { ok: true };
     }
     const isField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
